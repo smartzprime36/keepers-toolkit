@@ -1,0 +1,17 @@
+{
+  "job_id": "offline-kit-001",
+  "entry": "install-kit.ps1",
+  "files": [
+    {
+      "name": "offline-kit.zip.b64",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/offline-kit-001/offline-kit.zip.b64",
+      "sha256": "2284744a349747cc8adcb158983e53bbcbe02925e5ba33146f18a0dbf6152d7f"
+    },
+    {
+      "name": "install-kit.ps1",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/offline-kit-001/install-kit.ps1",
+      "sha256": "c6d4ddd0c70277896a9d506899e256345c28b13dd2baffe9a3e0e4581996af34"
+    }
+  ],
+  "args": []
+}

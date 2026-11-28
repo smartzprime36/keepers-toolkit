@@ -5,13 +5,14 @@
 # working post call (Claude draft 1b ASSUMPTION B3 resolved against live code).
 # The token is read at runtime and never written anywhere.
 $MailboxConfigPath = "D:\mailbox\mailbox-config.json"
-$BusChunk = 18000
+$BusChunk = 3900
 
 function Send-BusPost([string]$subject, [string]$body) {
     $cfg = Get-Content $MailboxConfigPath -Raw | ConvertFrom-Json
     $base = $cfg.supabase_url.TrimEnd("/")
     $headers = @{ "apikey" = $cfg.anon_key; "Authorization" = "Bearer $($cfg.anon_key)"; "Content-Type" = "application/json" }
-    $payload = @{ agent_token = $cfg.agent_token; recipient = "zoran-mini"; kind = "status"; subject = $subject; body = $body }
+    # guest agents may only post task/fyi
+    $payload = @{ agent_token = $cfg.agent_token; recipient = "zoran-mini"; kind = "fyi"; subject = $subject; body = $body }
     $json = $payload | ConvertTo-Json -Depth 4 -Compress
     Invoke-RestMethod -Method Post -Uri "$base/rest/v1/rpc/bus_post" -Headers $headers -Body $json -TimeoutSec 60 | Out-Null
 }
@@ -19,6 +20,7 @@ function Send-BusPost([string]$subject, [string]$body) {
 # Chunked MAILBOX-LOG with retry. Returns $true if every part posted.
 function Send-MailboxLog([string]$jobId, [string]$text) {
     if ([string]::IsNullOrEmpty($text)) { $text = "(empty)" }
+    if ($text.Length -gt 15600) { $text = $text.Substring(0, 7600) + "`n... [middle elided by poller] ...`n" + $text.Substring($text.Length - 7600) }
     $parts = @()
     for ($i = 0; $i -lt $text.Length; $i += $BusChunk) { $parts += $text.Substring($i, [math]::Min($BusChunk, $text.Length - $i)) }
     $n = $parts.Count

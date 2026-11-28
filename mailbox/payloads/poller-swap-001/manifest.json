@@ -1,0 +1,22 @@
+{
+  "job_id": "poller-swap-001",
+  "entry": "swap-poller.ps1",
+  "files": [
+    {
+      "name": "mailbox-poller-v2.ps1",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/poller-swap-001/mailbox-poller-v2.ps1",
+      "sha256": "09a86712ab716756f5f2ef0aeb71931abc30a59003b825838a4bcc0c8bd92d3c"
+    },
+    {
+      "name": "swap-poller.ps1",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/poller-swap-001/swap-poller.ps1",
+      "sha256": "d359b5182716aef0fa99e1e643aeacd7c5775a920073b2153f9bb6230c49c908"
+    },
+    {
+      "name": "swap-apply.ps1",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/poller-swap-001/swap-apply.ps1",
+      "sha256": "25f512a15bc168f5fa64eaae73d22baf5e26a6bf098120a272f2ba411f80696c"
+    }
+  ],
+  "args": []
+}

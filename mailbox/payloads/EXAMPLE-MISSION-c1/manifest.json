@@ -1,0 +1,22 @@
+{
+  "job_id": "EXAMPLE-MISSION-c1",
+  "entry": "mission-runner.ps1",
+  "files": [
+    {
+      "name": "mission-runner.ps1",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/EXAMPLE-MISSION-c1/mission-runner.ps1",
+      "sha256": "bdb8c8f1df6608531775704adb395e1b24559528edc4bf5f0660ae99c7f2f1ae"
+    },
+    {
+      "name": "mission.json",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/EXAMPLE-MISSION-c1/mission.json",
+      "sha256": "8997ef47dcf602d73cfca8b6583b07d0c7b163716463b689747973162914fd18"
+    },
+    {
+      "name": "task-t1.ps1",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/EXAMPLE-MISSION-c1/task-t1.ps1",
+      "sha256": "89bc1e102cd1d1b962003149e711839b93e66aa637b7fab2e48843a3ce7989b4"
+    }
+  ],
+  "args": []
+}

@@ -5,12 +5,12 @@
     {
       "name": "net-kit.zip.b64",
       "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/offline-kit-003/net-kit.zip.b64",
-      "sha256": "bf9ec9048e877e034b78b41eb8c884a1e246bd60f1d501b66e2d163035c9fd4e"
+      "sha256": "704686d221f7e27b4e2772f89266e0581ab68420aaaa60dbbfc9b52a9794bc6d"
     },
     {
       "name": "install-net.ps1",
       "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/offline-kit-003/install-net.ps1",
-      "sha256": "a8cec33fb8624ef854723c14adcbfb4796c40c18a110dc1187975441516b1837"
+      "sha256": "d9a317ce028cbc61a15fcd9efc93992f6f5c74ec09e784a5cee327593f311c24"
     }
   ],
   "args": []

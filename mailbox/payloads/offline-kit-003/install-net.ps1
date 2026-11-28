@@ -3,7 +3,7 @@
 # hands over to deploy-net.ps1.
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
-$zipSha = "755770132da6dd2288a9406e843aa74bb9b0281a46b06bc1908315aa177e48cc"
+$zipSha = "72c5b91d223651ea11b6ac52327a9044280f7730ec226e5d82a7e7b4e7cc9a83"
 $b64 = Join-Path $here "net-kit.zip.b64"
 $zip = Join-Path $here "net-kit.zip"
 [System.IO.File]::WriteAllBytes($zip, [System.Convert]::FromBase64String((Get-Content $b64 -Raw)))

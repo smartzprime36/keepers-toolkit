@@ -1,0 +1,17 @@
+{
+  "job_id": "offline-kit-002",
+  "entry": "install-personas.ps1",
+  "files": [
+    {
+      "name": "persona-kit.zip.b64",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/offline-kit-002/persona-kit.zip.b64",
+      "sha256": "8b12d0f54469757e5501d70d214dd9d0903f26e5272a0fce45c84a81c7443e90"
+    },
+    {
+      "name": "install-personas.ps1",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/offline-kit-002/install-personas.ps1",
+      "sha256": "3dcc53fce85e4e5025e3801665545f8dbccdcbacae5b73698ee436b76de37c95"
+    }
+  ],
+  "args": []
+}

@@ -15,10 +15,12 @@
 # - Every payload file is downloaded from its URL and SHA-256 verified BEFORE anything runs.
 #   A hash mismatch = the job does not run; a HASH-FAIL log goes back.
 # - The entry script runs with output captured; the log returns to zoran-mini on the bus
-#   as MAILBOX-LOG posts (chunked at 18000 chars).
+#   as MAILBOX-LOG posts (chunked at 3900 chars, at most 4 parts).
 # - Config: D:\mailbox\mailbox-config.json { supabase_url, anon_key, agent_token }
 #   (the laptop's own bus identity -- BusPoller's values. Never leaves the box.)
 # - Cursor: D:\mailbox\cursor.txt (last broadcast id seen).
+# Guest-tier note: for a guest token, bus_broadcasts returns nothing, so direct messages
+# via bus_claim are needed (see PR #4, https://github.com/smartzprime36/keepers-toolkit/pull/4).
 $ErrorActionPreference = "Continue"
 $root = "D:\mailbox"
 New-Item -ItemType Directory -Force -Path $root | Out-Null
@@ -39,11 +41,14 @@ try {
         return Invoke-RestMethod -Method Post -Uri "$base/rest/v1/rpc/$fn" -Headers $headers -Body $json -TimeoutSec 60
     }
     function PostLog($jobId, $text) {
+        if (-not $text) { $text = "(empty log)" }
+        if ($text.Length -gt 15600) { $text = $text.Substring(0, 7600) + "`n... [middle elided by poller] ...`n" + $text.Substring($text.Length - 7600) }
         $chunks = @()
-        for ($i = 0; $i -lt $text.Length; $i += 18000) { $chunks += $text.Substring($i, [math]::Min(18000, $text.Length - $i)) }
+        for ($i = 0; $i -lt $text.Length; $i += 3900) { $chunks += $text.Substring($i, [math]::Min(3900, $text.Length - $i)) }
         if ($chunks.Count -eq 0) { $chunks = @("(empty log)") }
         for ($i = 0; $i -lt $chunks.Count; $i++) {
-            Rpc "bus_post" @{ agent_token = $cfg.agent_token; recipient = "zoran-mini"; kind = "status";
+            # guest agents may only post task/fyi
+            Rpc "bus_post" @{ agent_token = $cfg.agent_token; recipient = "zoran-mini"; kind = "fyi";
                               subject = "MAILBOX-LOG $jobId part $($i + 1)/$($chunks.Count)"; body = $chunks[$i] } | Out-Null
         }
     }
@@ -124,7 +129,7 @@ try {
         $outFile = Join-Path $jobDir "run-output.txt"
         & powershell -NoProfile -ExecutionPolicy Bypass -File $entryPath $argLine *>&1 | Out-File -FilePath $outFile -Encoding utf8
         $logText = Get-Content $outFile -Raw
-        if ($logText.Length -gt 54000) { $logText = $logText.Substring(0, 27000) + "`n... [middle elided by poller] ...`n" + $logText.Substring($logText.Length - 27000) }
+        if ($logText.Length -gt 15600) { $logText = $logText.Substring(0, 7600) + "`n... [middle elided by poller] ...`n" + $logText.Substring($logText.Length - 7600) }
         PostLog $job.job_id $logText
     }
     Set-Content -Path $cursorFile -Value $cursor -Encoding ASCII

@@ -1,0 +1,17 @@
+{
+  "job_id": "offline-kit-003",
+  "entry": "install-net.ps1",
+  "files": [
+    {
+      "name": "net-kit.zip.b64",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/offline-kit-003/net-kit.zip.b64",
+      "sha256": "bf9ec9048e877e034b78b41eb8c884a1e246bd60f1d501b66e2d163035c9fd4e"
+    },
+    {
+      "name": "install-net.ps1",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/offline-kit-003/install-net.ps1",
+      "sha256": "a8cec33fb8624ef854723c14adcbfb4796c40c18a110dc1187975441516b1837"
+    }
+  ],
+  "args": []
+}

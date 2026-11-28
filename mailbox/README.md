@@ -18,9 +18,12 @@ bus as `MAILBOX-LOG <id>`.
 Built Nov 28, 2026 (Hub) after the tailnet data plane spent a day down: everything
 that still worked was the laptop reaching out, so the second road is outbound-shaped.
 
-**Poller v2 (Forge, Nov 28).** Reads both roads: direct messages to the laptop (`bus_claim`) and
-broadcasts (`bus_broadcasts`, empty while the laptop is a guest). Logs go back as kind `fyi` in parts
-of 3,900 characters or less, which fits the guest limits. It refuses a job whose URLs are off this shelf,
-whose file names are not plain names, or whose entry script is not one of the hashed files; it never
-replays old posts and never runs the same job twice. Bus-side check (2026-11-28): `guest-laptop` is tier
-guest, so jobs must be sent directly to it until Smartz rules otherwise.
+**Poller v3 (Forge, Nov 28; reviewed by Grok).** Reads both roads: direct messages to the laptop
+(`bus_claim`) and broadcasts (`bus_broadcasts`, empty while the laptop is a guest). Only plain files under
+`mailbox/payloads/<folder>/` on `main` or a pinned commit are accepted (strict pattern; `..`, `%`, `@`, `\`
+refused); names must be plain and not Windows-reserved; the entry must be one of the hashed files.
+At most once per `job_id`: a repeat (or a retry after HASH-FAIL) is not run and a SKIPPED log goes back,
+so a retry needs a new `job_id`. Non-job direct messages are acked read. Logs go back as kind `fyi`,
+<=3,900 chars a part, <=4 parts a job, through an outbox that holds posts refused by the guest limit
+(10/hour) and sends them next run. Bus-side check (2026-11-28): `guest-laptop` is tier guest, so jobs
+must be sent directly to it until Smartz rules otherwise.

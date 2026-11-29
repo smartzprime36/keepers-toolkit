@@ -1,0 +1,20 @@
+{
+  "cycle_count": 2,
+  "cycle_index": 2,
+  "job_id": "EXAMPLE-MISSION-c2",
+  "mission_id": "EXAMPLE-MISSION",
+  "output_root": "D:\\offline-team\\missions\\EXAMPLE-MISSION",
+  "policy": {
+    "max_failures": 0
+  },
+  "schema": "mission/2",
+  "tasks": [
+    {
+      "args": [],
+      "output": "c2\\t1.out.md",
+      "script": "task-t1.ps1",
+      "task_id": "t1",
+      "timeout_s": 300
+    }
+  ]
+}

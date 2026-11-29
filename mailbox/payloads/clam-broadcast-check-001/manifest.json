@@ -1,0 +1,27 @@
+{
+  "job_id": "clam-broadcast-check-001",
+  "entry": "clam-broadcast-check.ps1",
+  "files": [
+    {
+      "name": "broadcast4.py",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/clam-broadcast-check-001/broadcast4.py",
+      "sha256": "f6c56d6c5b06d15e752f55be8df86b030ada1679d6db32d2cbece2310431ef2c"
+    },
+    {
+      "name": "clam-broadcast-check.ps1",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/clam-broadcast-check-001/clam-broadcast-check.ps1",
+      "sha256": "9edeb719c13a4dbd36bdefc351c0450243302771a70d36bd7a7af0484d85214d"
+    },
+    {
+      "name": "clam_tx_check.py",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/clam-broadcast-check-001/clam_tx_check.py",
+      "sha256": "9218c5bfdce73995946505e2b44211761cd97b44bfeda90d8d50253e84fdad13"
+    },
+    {
+      "name": "tx.txt",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/clam-broadcast-check-001/tx.txt",
+      "sha256": "55fe3a34b905c852a6f9377ba09c883521f47b5e993cfc7006a5812fbae3004e"
+    }
+  ],
+  "args": []
+}

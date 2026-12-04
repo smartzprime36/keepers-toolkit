@@ -1,0 +1,1 @@
+{"job_id":"seam-test-003","tasks":[{"author":"main-shift","id":"seam-t003","input":"The new runner is on shift.","instruction":"Reply with one short sentence.","kind":"summarize","max_tokens":32,"model":"qwen-1.5b","origin":"assignment"}]}

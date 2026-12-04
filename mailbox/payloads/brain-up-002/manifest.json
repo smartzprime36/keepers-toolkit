@@ -1,0 +1,32 @@
+{
+  "job_id": "brain-up-002",
+  "entry": "launch.ps1",
+  "files": [
+    {
+      "name": "launch.ps1",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/brain-up-002/launch.ps1",
+      "sha256": "9a018f9070548cd57a7815bb33214ee7e9ac837670395ff1d993b4ffccffbb34"
+    },
+    {
+      "name": "worker.ps1",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/brain-up-002/worker.ps1",
+      "sha256": "08f65cbf74a0cb1be844cc9e9540a521e03afd942537d60e16703b85a833a0f9"
+    },
+    {
+      "name": "bus-post.ps1",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/brain-up-002/bus-post.ps1",
+      "sha256": "04696b26267dd5b5ad3a2a05b023963180b5e3e592b6ce2c6e597a830a864cba"
+    },
+    {
+      "name": "job.json",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/brain-up-002/job.json",
+      "sha256": "106588f132df66bcbec4e478dbcee458081230cc50914ca6e4533a5c1324c0aa"
+    },
+    {
+      "name": "brain-up-002.ps1",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/brain-up-002/brain-up-002.ps1",
+      "sha256": "c82dd91ea7559601e8c379f4d7d0eadcaeacf1fdb3134fae895bd9007b1fcf17"
+    }
+  ],
+  "args": []
+}

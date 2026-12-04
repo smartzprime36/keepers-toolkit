@@ -23,16 +23,18 @@ tx["total_out_sats"] # sum of outputs; a raw tx carries no input
 
 ## Fixtures
 
-- `fixtures/synthetic_tx_fixtures.json` — transactions constructed
-  byte by byte for the tests. Never broadcast; no real funds,
-  wallets, or addresses. Expectations were recorded at construction
-  time.
-- `fixtures/test_vectors.json` — the public BIP-39 / SLIP-0010 test
-  vectors the originating bench proves its key-derivation code
-  against. They are published constants from the BIP documents,
-  included so downstream implementations can check themselves
-  against the same public record. **They are not, and must never be
-  used as, real wallets.**
+- `fixtures/synthetic_tx_fixtures.json` — the only fixture file.
+  It holds three transactions constructed byte by byte for the
+  tests: a DOGE transaction with P2PKH and P2SH outputs, a CLAM
+  transaction with nTime and ClamSpeech, and a DOGE transaction
+  with a P2PKH output alongside a zero-value OP_RETURN output
+  (which the parser reports as script type `other`, with no
+  address). Never broadcast; no real funds, wallets, or addresses.
+  Every fixture is marked `synthetic: true`, and its full
+  expectations — txid, per-output address / amount / script type,
+  totals — were recorded at construction time. The fixture-driven
+  test in `test_tx_parse.py` loads every fixture in the file and
+  checks the parser against those expectations.
 
 ## Tests
 

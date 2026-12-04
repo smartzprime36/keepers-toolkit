@@ -70,13 +70,13 @@ try {
     FlushOutbox   # logs held back by the rate limit last run go first
 
     # Road A: direct messages to this laptop.
-    $rows = @(Rpc "bus_claim" @{ agent_token = $cfg.agent_token; n = 5 })
+    $rows = @(Rpc "bus_claim" @{ agent_token = $cfg.agent_token; n = 5 } | ForEach-Object { $_ })   # PS 5.1 returns a JSON array as ONE Object[]; unroll it
     # Road B: broadcasts (empty while guest).
     $cursorFile = Join-Path $root "cursor.txt"
     if (-not (Test-Path $cursorFile)) {
         $maxId = 0   # first run: walk to the NEWEST broadcast so nothing old is replayed
         for ($p = 0; $p -lt 1000; $p++) {
-            $page = @(Rpc "bus_broadcasts" @{ agent_token = $cfg.agent_token; since_id = $maxId; n = 30 })
+            $page = @(Rpc "bus_broadcasts" @{ agent_token = $cfg.agent_token; since_id = $maxId; n = 30 } | ForEach-Object { $_ })
             $before = $maxId
             foreach ($r in $page) { if ($r.id -gt $maxId) { $maxId = $r.id } }
             if ($page.Count -eq 0 -or $maxId -eq $before) { break }
@@ -84,7 +84,7 @@ try {
         Set-Content -Path $cursorFile -Value $maxId -Encoding ASCII
     } else {
         $cursor = [int64](Get-Content $cursorFile -Raw).Trim()
-        $bc = @(Rpc "bus_broadcasts" @{ agent_token = $cfg.agent_token; since_id = $cursor; n = 30 })
+        $bc = @(Rpc "bus_broadcasts" @{ agent_token = $cfg.agent_token; since_id = $cursor; n = 30 } | ForEach-Object { $_ })
         foreach ($r in $bc) { if ($r.id -gt $cursor) { $cursor = $r.id } }
         Set-Content -Path $cursorFile -Value $cursor -Encoding ASCII   # advance before running
         $rows += $bc

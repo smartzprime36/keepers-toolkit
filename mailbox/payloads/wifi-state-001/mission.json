@@ -1,0 +1,1 @@
+{"cycle_count":1,"cycle_index":1,"job_id":"wifi-state-001","mission_id":"wifi-state-001","output_root":"D:\\offline-team\\missions\\wifi-state-001","policy":{"max_failures":0},"schema":"mission/2","tasks":[{"args":[],"output":"c1\\wifi.out.txt","script":"task-wifi.ps1","task_id":"wifi","timeout_s":300}]}

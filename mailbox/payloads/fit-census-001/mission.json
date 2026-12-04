@@ -1,0 +1,1 @@
+{"cycle_count":1,"cycle_index":1,"job_id":"fit-census-001","mission_id":"fit-census-001","output_root":"D:\\offline-team\\missions\\fit-census-001","policy":{"max_failures":0},"schema":"mission/2","tasks":[{"args":[],"output":"c1\\census.out.txt","script":"task-census.ps1","task_id":"census","timeout_s":300}]}

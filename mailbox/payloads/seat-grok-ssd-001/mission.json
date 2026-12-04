@@ -1,0 +1,1 @@
+{"cycle_count":1,"cycle_index":1,"job_id":"seat-grok-ssd-001","mission_id":"seat-grok-ssd-001","output_root":"D:\\offline-team\\missions\\seat-grok-ssd-001","policy":{"max_failures":0},"schema":"mission/2","tasks":[{"args":[],"output":"c1\\seat.out.txt","script":"task-seat.ps1","task_id":"seat","timeout_s":300}]}

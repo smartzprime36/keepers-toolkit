@@ -1,0 +1,1 @@
+{"job_id":"seam-test-002","tasks":[{"id":"seam-t002","kind":"summarize","origin":"assignment","author":"main-shift","model":"qwen-1.5b","max_tokens":32,"instruction":"Reply with one short sentence.","input":"The bridge works."}]}

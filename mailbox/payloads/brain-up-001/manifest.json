@@ -1,0 +1,12 @@
+{
+  "job_id": "brain-up-001",
+  "entry": "brain-up-001.ps1",
+  "files": [
+    {
+      "name": "brain-up-001.ps1",
+      "url": "https://raw.githubusercontent.com/smartzprime36/keepers-toolkit/main/mailbox/payloads/brain-up-001/brain-up-001.ps1",
+      "sha256": "8108a84604987a108ca10e3785f5f221f0f03a43a5197e88b748017f48ed5b06"
+    }
+  ],
+  "args": []
+}

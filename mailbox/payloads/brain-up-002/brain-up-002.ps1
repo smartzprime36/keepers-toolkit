@@ -1,6 +1,7 @@
 # brain-up-002 - memory check + pinned Qwen2.5-1.5B load test. READ-MOSTLY.
 # Reads Hermes config.yaml (model/provider/base_url/context lines only). Never prints hermes.env.
-# Detached work script: mailbox/detached/launch.ps1 -> worker.ps1 (job.json timeout_min=25). Writes only under D:\hermes-work (log, models, run logs). Nothing on C: or I: (I: is inventory-only). No config/task/pagefile/PATH/Syncthing changes.
+# Detached work script: mailbox/detached/launch.ps1 -> worker.ps1 (job.json timeout_min=25). Writes under D:\hermes-work (log, receipt, models, run logs). I: is inventory-only: never start llama-server from an I: path. C:\SmartzHub\logs receipt is written only if that folder already exists (no C: folders created). No config/task/pagefile/PATH/Syncthing changes.
+# Memory gates and /v1/chat/completions + no-proxy loopback HTTP follow Desk Scout's brain-starter (BRAIN-PIN.md); this job still stops the process it starts.
 # PowerShell 5.1, ASCII only.
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
@@ -13,7 +14,12 @@ $PIN_URL  = 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91ca
 $WORK     = 'D:\hermes-work'
 $RUN      = 'D:\hermes-work\brain-up-002-run'
 $LOGFILE  = 'D:\hermes-work\brain-up-002.txt'
+$RECEIPT_D = 'D:\hermes-work\brain-up-002-receipt.json'
+$RECEIPT_C = 'C:\SmartzHub\logs\brain-up-002-receipt.json'
 $DL_CAP_S = 600
+$THRESH4096 = [int64]2684354560  # 2.5 GiB = 2560 MiB (Desk Scout pin)
+$THRESH2048 = [int64]1825361101  # 1.7 GiB ~ 1741 MiB (Desk Scout pin)
+$utf8 = New-Object System.Text.UTF8Encoding $false
 
 $B = New-Object System.Collections.ArrayList
 $S = New-Object System.Collections.ArrayList
@@ -36,9 +42,71 @@ function Redact([string]$s) {
 function Cut([string]$s, [int]$n) { if ($s.Length -gt $n) { return $s.Substring(0, $n) + '...' } return $s }
 function Set-Verdict([string]$v, [string]$r, [string]$rec) { $script:verdict = $v; $script:reason = $r; if ($rec) { $script:reco = $rec } }
 function Test-Dir([string]$p) { try { return (Test-Path -LiteralPath $p -PathType Container) } catch { return $false } }
+function Test-IPath([string]$p) { if (-not $p) { return $false }; return ($p -match '^[Ii]:\\') }
+function New-EmptyProxy {
+  try { return [Net.GlobalProxySelection]::GetEmptyWebProxy() } catch { return New-Object Net.WebProxy }
+}
+function Invoke-LocalGet([string]$Url, [int]$TimeoutSec) {
+  if ($Url -notmatch '^http://127\.0\.0\.1(?::|/)') { throw 'Refusing non-loopback URL: ' + $Url }
+  $req = [Net.HttpWebRequest]::Create($Url)
+  $req.Method = 'GET'
+  $req.Timeout = ($TimeoutSec * 1000)
+  $req.ReadWriteTimeout = ($TimeoutSec * 1000)
+  $req.Proxy = New-EmptyProxy
+  $req.KeepAlive = $false
+  $resp = $req.GetResponse()
+  try {
+    $code = [int]$resp.StatusCode
+    $sr = New-Object IO.StreamReader($resp.GetResponseStream(), $utf8)
+    try { $body = $sr.ReadToEnd() } finally { $sr.Close() }
+    return [ordered]@{ status = $code; body = $body }
+  } finally { $resp.Close() }
+}
+function Invoke-LocalPostJson([string]$Url, [string]$Json, [int]$TimeoutSec) {
+  if ($Url -notmatch '^http://127\.0\.0\.1(?::|/)') { throw 'Refusing non-loopback URL: ' + $Url }
+  $bytes = $utf8.GetBytes($Json)
+  $req = [Net.HttpWebRequest]::Create($Url)
+  $req.Method = 'POST'
+  $req.ContentType = 'application/json'
+  $req.Timeout = ($TimeoutSec * 1000)
+  $req.ReadWriteTimeout = ($TimeoutSec * 1000)
+  $req.ContentLength = $bytes.Length
+  $req.Proxy = New-EmptyProxy
+  $req.KeepAlive = $false
+  $rs = $req.GetRequestStream()
+  try { $rs.Write($bytes, 0, $bytes.Length) } finally { $rs.Close() }
+  $resp = $req.GetResponse()
+  try {
+    $code = [int]$resp.StatusCode
+    $sr = New-Object IO.StreamReader($resp.GetResponseStream(), $utf8)
+    try { $body = $sr.ReadToEnd() } finally { $sr.Close() }
+    return [ordered]@{ status = $code; body = $body }
+  } finally { $resp.Close() }
+}
+function Test-HealthOk([string]$Url, [int]$TimeoutSec) {
+  try { $r = Invoke-LocalGet $Url $TimeoutSec; return ($r.status -ge 200 -and $r.status -lt 300) } catch { return $false }
+}
 
 $serverProc = $null
 $haveD = Test-Dir 'D:\'
+$freeBytes = [int64]0
+$freeMB = 0
+$ramBeforeMib = 0
+$ramAfterMib = $null
+$ramBeforeBytes = [int64]0
+$ramAfterBytes = $null
+$pagefileList = @()
+$fingerprintOk = $false
+$healthMs = $null
+$replyText = ''
+$tokensPerSec = $null
+$serverPid = $null
+$ctx = 0
+$ctxReason = ''
+$mode = ''
+$modelOk = $null
+$receiptCompact = ''
+$script:errors = New-Object System.Collections.ArrayList
 
 try {
   Add-B ('BRAIN-UP-002 BEGIN ' + (Get-Date -Format o) + ' host=' + $env:COMPUTERNAME + ' user=' + $env:USERNAME + ' ps=' + $PSVersionTable.PSVersion)
@@ -46,21 +114,29 @@ try {
   # ---------- 1. memory ----------
   Add-B '== 1 MEMORY =='
   $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
-  $freeMB = 0; $totMB = 0
+  $totMB = 0
   if ($os) {
-    $freeMB = [int]($os.FreePhysicalMemory / 1024)
-    $totMB = [int]($os.TotalVisibleMemorySize / 1024)
+    $freeBytes = [int64]$os.FreePhysicalMemory * 1024
+    $ramBeforeBytes = $freeBytes
+    $ramBeforeMib = [int][math]::Round(($os.FreePhysicalMemory / 1024), 0)
+    $freeMB = $ramBeforeMib
+    $totMB = [int][math]::Round(($os.TotalVisibleMemorySize / 1024), 0)
     $commitLimitMB = [int]($os.TotalVirtualMemorySize / 1024)
     $commitFreeMB = [int]($os.FreeVirtualMemory / 1024)
-    Add-B ('RAM: freeMB=' + $freeMB + ' totalMB=' + $totMB)
+    Add-B ('RAM: freeMiB=' + $freeMB + ' totalMiB=' + $totMB + ' freeBytes=' + $freeBytes)
     Add-B ('COMMIT: limitMB=' + $commitLimitMB + ' freeMB=' + $commitFreeMB + ' usedMB=' + ($commitLimitMB - $commitFreeMB))
-    Add-S ('RAM free ' + $freeMB + ' of ' + $totMB + ' MB; commit free ' + $commitFreeMB + ' of ' + $commitLimitMB + ' MB')
+    Add-S ('RAM free ' + $freeMB + ' of ' + $totMB + ' MiB; commit free ' + $commitFreeMB + ' of ' + $commitLimitMB + ' MB')
   } else { Add-B 'RAM: Win32_OperatingSystem unavailable'; Add-S 'RAM: unavailable' }
   $pfs = @(Get-CimInstance Win32_PageFileUsage -ErrorAction SilentlyContinue)
   if ($pfs.Count -eq 0) { Add-B 'PAGEFILE: none reported by Win32_PageFileUsage'; Add-S 'Pagefiles: NONE reported' }
   else {
     $pfTxt = @()
-    foreach ($pf in $pfs) { Add-B ('PAGEFILE: ' + $pf.Name + ' allocMB=' + $pf.AllocatedBaseSize + ' currentMB=' + $pf.CurrentUsage + ' peakMB=' + $pf.PeakUsage); $pfTxt += ($pf.Name + '=' + $pf.AllocatedBaseSize + 'MB') }
+    foreach ($pf in $pfs) {
+      $alloc = [int]$pf.AllocatedBaseSize; $used = [int]$pf.CurrentUsage
+      $pagefileList += [ordered]@{ name = [string]$pf.Name; allocated_mb = $alloc; used_mb = $used; free_mb = ($alloc - $used); peak_mb = [int]$pf.PeakUsage }
+      Add-B ('PAGEFILE: ' + $pf.Name + ' allocMB=' + $alloc + ' currentMB=' + $used + ' peakMB=' + $pf.PeakUsage)
+      $pfTxt += ($pf.Name + '=' + $alloc + 'MB')
+    }
     Add-S ('Pagefiles: ' + ($pfTxt -join '; '))
   }
   $dFreeGB = 0
@@ -138,7 +214,7 @@ try {
   foreach ($rp in $runProcs) { if ($rp.ExecutablePath) { [void]$cands.Add($rp.ExecutablePath) } }
   $gc = Get-Command 'llama-server.exe' -ErrorAction SilentlyContinue
   if ($gc) { [void]$cands.Add($gc.Source) }
-  foreach ($p in @('D:\hermes-work\llama-server.exe', 'D:\hermes-work\llama.cpp\llama-server.exe', 'D:\hermes-work\bin\llama-server.exe', 'D:\llama.cpp\llama-server.exe', 'D:\llama\llama-server.exe', 'D:\offline-team\llama-server.exe', 'D:\offline-team\bin\llama-server.exe', 'C:\llama.cpp\llama-server.exe', 'C:\llama\llama-server.exe')) { [void]$cands.Add($p) }
+  foreach ($p in @('D:\local-ai\llama-server.exe', 'D:\local-ai\bin\llama-server.exe', 'D:\hermes-work\llama-server.exe', 'D:\hermes-work\llama.cpp\llama-server.exe', 'D:\hermes-work\bin\llama-server.exe', 'D:\llama.cpp\llama-server.exe', 'D:\llama\llama-server.exe', 'D:\offline-team\llama-server.exe', 'D:\offline-team\bin\llama-server.exe', 'C:\SmartzHub\tools\llama-server.exe', 'C:\llama.cpp\llama-server.exe', 'C:\llama\llama-server.exe')) { [void]$cands.Add($p) }
   foreach ($c in $cands) { if ($c -and (Test-Path -LiteralPath $c -PathType Leaf)) { $exe = $c; break } }
   if (-not $exe -and $haveD) {
     foreach ($root in @('D:\hermes-work', 'D:\offline-team', 'D:\')) {
@@ -199,7 +275,7 @@ try {
     }
     if ($igg.Count -gt 40) { Add-B ('  I-GGUF: ... ' + ($igg.Count - 40) + ' more not listed') }
     Add-B ('I-1.5B-PRESENT: q4_k_m=' + $(if ($iQ4km) { 'YES ' + $iPinPath } else { 'NO' }) + ' ; q4_0=' + $(if ($iQ40) { 'YES' } else { 'NO' }) + ' (kit models.json accepts *q4_0* only; Hermes pin is q4_k_m)')
-    Add-S ('I:\models 1.5B: q4_k_m=' + $(if ($iQ4km) { 'YES' } else { 'NO' }) + ' q4_0=' + $(if ($iQ40) { 'YES' } else { 'NO' }))
+    if ($iPinPath) { Add-B ('I-PIN: found on I:, not used: ' + $iPinPath); Add-S ('pin found on I:, not used') } else { Add-S ('I:\models 1.5B: q4_k_m=' + $(if ($iQ4km) { 'YES' } else { 'NO' }) + ' q4_0=' + $(if ($iQ40) { 'YES' } else { 'NO' })) }
     Add-B 'KIT-MODELS expected vs found (offline-kit-001 offline-team/tools/models.json; all seats use file_pattern *q4_0*.gguf under I:\models):'
     $kit = @(
       @{ seat = 'triage'; dir = 'qwen2.5-0.5b-instruct*'; file = '*q4_0*.gguf'; role = 'Runner triage -- routing only' },
@@ -223,37 +299,51 @@ try {
     Add-S ('kit I:\models: triage 0.5B q4_0=' + $(if ($igg | Where-Object { $_.Name -like '*q4_0*.gguf' -and ($_.Name -like 'qwen2.5-0.5b*' -or $_.FullName -match '(?i)qwen2\.5-0\.5b') }) { 'YES' } else { 'NO' }) + ' ; verify-code qwen3-4b q4_0=' + $(if ($igg | Where-Object { $_.Name -like '*q4_0*.gguf' -and ($_.Name -like 'qwen3-4b*' -or $_.FullName -match '(?i)qwen3-4b') }) { 'YES' } else { 'NO' }))
   }
 
-  if ($cfgModelPath) { [void]$modelCands.Add($cfgModelPath) }
-  foreach ($rp in $runProcs) { if ($rp.CommandLine -match '-m\s+"?([A-Za-z]:[^"\r\n]*?\.gguf)') { [void]$modelCands.Add($Matches[1]) } }
-  [void]$modelCands.Add((Join-Path $WORK ('models\' + $PIN_FILE)))
-  if ($haveD) {
-    foreach ($root in @('D:\hermes-work', 'D:\offline-team', 'D:\models', 'D:\')) {
-      if (-not (Test-Dir $root)) { continue }
-      $gg = @(Get-ChildItem -LiteralPath $root -Recurse -Depth 4 -Filter '*.gguf' -File -ErrorAction SilentlyContinue | Select-Object -First 10)
-      foreach ($g in $gg) { [void]$modelCands.Add($g.FullName) }
-      if ($gg.Count -gt 0 -and $root -ne 'D:\') { break }
+  Add-B '== 4b D: model folders (inventory only; Desk Scout DModelFolders + one subfolder level) =='
+  foreach ($root in @('D:\hermes-work\models', 'D:\local-ai\models', 'D:\models', 'D:\offline-team\models')) {
+    if (-not (Test-Dir $root)) { Add-B ('D-SHELF: missing ' + $root); continue }
+    Add-B ('D-SHELF: ' + $root)
+    $dgg = @()
+    $dgg += @(Get-ChildItem -LiteralPath $root -Filter '*.gguf' -File -ErrorAction SilentlyContinue)
+    foreach ($d in @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)) {
+      $dgg += @(Get-ChildItem -LiteralPath $d.FullName -Filter '*.gguf' -File -ErrorAction SilentlyContinue)
+    }
+    if ($dgg.Count -eq 0) { Add-B '  D-GGUF: (none)' }
+    $nList = 0
+    foreach ($g in $dgg) {
+      if ($nList -lt 40) { Add-B ('  D-GGUF: ' + $g.FullName + ' bytes=' + $g.Length); $nList++ }
+    }
+    if ($dgg.Count -gt 40) { Add-B ('  D-GGUF: ... ' + ($dgg.Count - 40) + ' more not listed') }
+  }
+
+  if ($cfgModelPath) { if (Test-IPath $cfgModelPath) { Add-B ('MODEL-EXPECTED-BY-CONFIG is on I:, not used as a start path: ' + $cfgModelPath) } else { [void]$modelCands.Add($cfgModelPath) } }
+  foreach ($rp in $runProcs) {
+    if ($rp.CommandLine -match '-m\s+"?([A-Za-z]:[^"\r\n]*?\.gguf)') {
+      if (Test-IPath $Matches[1]) { Add-B ('RUNNING -m is on I:, not used as a start path: ' + $Matches[1]) } else { [void]$modelCands.Add($Matches[1]) }
     }
   }
-  if ($haveI) {
-    if ($iPinPath) { [void]$modelCands.Add($iPinPath) }
-    foreach ($root in @('I:\models', 'I:\hermes-work', 'I:\offline-team')) {
+  [void]$modelCands.Add((Join-Path $WORK ('models\' + $PIN_FILE)))
+  if ($haveD) {
+    foreach ($root in @('D:\hermes-work\models', 'D:\local-ai\models', 'D:\models', 'D:\offline-team\models', 'D:\hermes-work', 'D:\local-ai', 'D:\offline-team')) {
       if (-not (Test-Dir $root)) { continue }
-      $gg = @(Get-ChildItem -LiteralPath $root -Recurse -Depth 4 -Filter '*.gguf' -File -ErrorAction SilentlyContinue | Select-Object -First 10)
-      foreach ($g in $gg) { [void]$modelCands.Add($g.FullName) }
+      $gg = @(Get-ChildItem -LiteralPath $root -Recurse -Depth 3 -Filter '*.gguf' -File -ErrorAction SilentlyContinue | Select-Object -First 15)
+      foreach ($g in $gg) { if (-not (Test-IPath $g.FullName)) { [void]$modelCands.Add($g.FullName) } }
     }
   }
   $seenM = @{}
   foreach ($m in $modelCands) {
     if (-not $m -or $seenM.ContainsKey($m.ToLower())) { continue }
     $seenM[$m.ToLower()] = 1
+    if (Test-IPath $m) { Add-B ('MODEL-CAND: found on I:, not used: ' + $m); continue }
     if (-not (Test-Path -LiteralPath $m -PathType Leaf)) { Add-B ('MODEL-CAND: absent ' + $m); continue }
     $fi = Get-Item -LiteralPath $m
     Add-B ('MODEL-CAND: found ' + $m + ' bytes=' + $fi.Length)
     if ($fi.Length -ne $PIN_SIZE) { Add-B '  size differs from pin; not hashing, not using'; continue }
-    if ($iHashed.ContainsKey($m.ToLower())) { $hh = $iHashed[$m.ToLower()] } else { $hh = (Get-FileHash -LiteralPath $m -Algorithm SHA256).Hash.ToLower() }
-    if ($hh -eq $PIN_SHA) { Add-B '  SHA256 matches pin (using in place; not copied or moved)'; $modelOk = $m; break }
+    $hh = (Get-FileHash -LiteralPath $m -Algorithm SHA256).Hash.ToLower()
+    if ($hh -eq $PIN_SHA) { Add-B '  SHA256 matches pin on D: (using in place; not copied or moved)'; $modelOk = $m; $fingerprintOk = $true; break }
     else { Add-B ('  SHA256 MISMATCH got ' + $hh + ' (not used, not deleted)') }
   }
+  if ($iPinPath -and -not $modelOk) { Add-B 'I: has the pin but it is inventory-only; continuing with a D: copy or D: download' }
   if ($cfgModelPath) { Add-B ('MODEL-EXPECTED-BY-CONFIG: ' + $cfgModelPath + ' present=' + (Test-Path -LiteralPath $cfgModelPath -PathType Leaf)) }
   $dlState = ''
   if (-not $modelOk) {
@@ -293,7 +383,7 @@ try {
       } catch { $dlStatus = 'error'; Add-B ('  download error: ' + (Cut (Asc $_.Exception.Message) 200) + ' (part kept for resume)') }
       if ($dlStatus -eq 'complete') {
         $hh = (Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash.ToLower()
-        if ($hh -eq $PIN_SHA) { Move-Item -LiteralPath $part -Destination $target -Force; $modelOk = $target; $dlState = 'downloaded and verified'; Add-B ('  SHA256 verified, saved ' + $target) }
+        if ($hh -eq $PIN_SHA) { Move-Item -LiteralPath $part -Destination $target -Force; $modelOk = $target; $fingerprintOk = $true; $dlState = 'downloaded and verified'; Add-B ('  SHA256 verified, saved ' + $target) }
         else { Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue; $dlState = 'FAIL sha mismatch'; Add-B ('  SHA256 MISMATCH got ' + $hh + ' ; part deleted'); Set-Verdict 'FAIL' 'downloaded model failed sha256 check (part deleted)' 'do not use; re-check network path and the pin' }
       } else { $dlState = 'download ' + $dlStatus + ' (part kept; resend with a new job_id to resume)' }
     }
@@ -305,14 +395,24 @@ try {
   # ---------- 5. start + test ----------
   Add-B '== 5 LOAD TEST =='
   $ctx = 0
-  if ($freeMB -ge 2500) { $ctx = 4096 } elseif ($freeMB -ge 1500) { $ctx = 2048 }
-  Add-B ('AUTO-CTX: freeMB=' + $freeMB + ' -> ctx=' + $ctx + ' (4096 if >=2500, 2048 if >=1500, else no start)')
+  if ($freeBytes -ge $THRESH4096) {
+    $ctx = 4096
+    $ctxReason = 'free RAM >= 2.5 GiB (2560 MiB / ' + $THRESH4096 + ' bytes); using -c 4096'
+  } elseif ($freeBytes -ge $THRESH2048) {
+    $ctx = 2048
+    $ctxReason = 'free RAM >= 1.7 GiB (1741 MiB / ' + $THRESH2048 + ' bytes) and < 2.5 GiB; using -c 2048'
+  } else {
+    $ctxReason = 'free RAM ' + $freeMB + ' MiB is below 1.7 GiB (1741 MiB / ' + $THRESH2048 + ' bytes); not starting'
+  }
+  Add-B ('AUTO-CTX: freeBytes=' + $freeBytes + ' freeMiB=' + $freeMB + ' -> ctx=' + $ctx + ' ; ' + $ctxReason)
   $baseUrl = $null; $mode = ''
   if ($cfgPort -gt 0 -and ($cfgHost -eq '127.0.0.1' -or $cfgHost -eq 'localhost')) {
-    try { $hr = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 ('http://127.0.0.1:' + $cfgPort + '/health'); if ($hr.StatusCode -eq 200) { $baseUrl = 'http://127.0.0.1:' + $cfgPort; $mode = 'existing' } } catch {}
+    if (Test-HealthOk ('http://127.0.0.1:' + $cfgPort + '/health') 5) { $baseUrl = 'http://127.0.0.1:' + $cfgPort; $mode = 'existing' }
   }
   if (-not $baseUrl) {
-    try { $hr = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 'http://127.0.0.1:18083/health'; if ($hr.StatusCode -eq 200) { $baseUrl = 'http://127.0.0.1:18083'; $mode = 'existing' } } catch {}
+    foreach ($hp in @(18083, 8080)) {
+      if (Test-HealthOk ('http://127.0.0.1:' + $hp + '/health') 5) { $baseUrl = 'http://127.0.0.1:' + $hp; $mode = 'existing'; break }
+    }
   }
   $loadSec = 0; $peakMB = 0
   if ($mode -eq 'existing') {
@@ -322,7 +422,9 @@ try {
   } elseif (-not $modelOk) {
     Set-Verdict 'SKIP' ('model not ready: ' + $dlState) 'get the verified model onto D: first'
   } elseif ($ctx -eq 0) {
-    Set-Verdict 'SKIP' ('free RAM ' + $freeMB + ' MB is below 1500 MB; not starting the brain') 'free memory first (close browser/other apps) or add pagefile headroom on D:; need about 2.5 GB free for -c 4096, about 1.5 GB for -c 2048'
+    Set-Verdict 'SKIP' $ctxReason 'free memory first (close browser/other apps) or add pagefile headroom on D:; need 2.5 GiB (2560 MiB) free for -c 4096, 1.7 GiB (1741 MiB) for -c 2048'
+  } elseif (Test-IPath $modelOk) {
+    Set-Verdict 'FAIL' ('refusing to start llama-server from an I: path: ' + $modelOk) 'copy or download the pin to D: (I: is inventory only)'
   } else {
     $tl = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Parse('127.0.0.1'), 0)
     $tl.Start(); $port = ([Net.IPEndPoint]$tl.LocalEndpoint).Port; $tl.Stop()
@@ -334,56 +436,81 @@ try {
     Add-B ('START: ' + $exe + ' ' + $argStr)
     $swSrv = [Diagnostics.Stopwatch]::StartNew()
     $serverProc = Start-Process -FilePath $exe -ArgumentList $argStr -WorkingDirectory (Split-Path $exe -Parent) -WindowStyle Hidden -PassThru -RedirectStandardOutput $so -RedirectStandardError $se
+    $serverPid = $serverProc.Id
     $baseUrl = 'http://127.0.0.1:' + $port; $mode = 'started'
     $healthy = $false
     while ($swSrv.Elapsed.TotalSeconds -lt 180) {
       Start-Sleep -Seconds 2
       try { $serverProc.Refresh(); if ($serverProc.WorkingSet64 / 1MB -gt $peakMB) { $peakMB = [int]($serverProc.WorkingSet64 / 1MB) } } catch {}
       if ($serverProc.HasExited) { break }
-      try { $hr = Invoke-WebRequest -UseBasicParsing -TimeoutSec 4 ($baseUrl + '/health'); if ($hr.StatusCode -eq 200) { $healthy = $true; break } } catch {}
+      if (Test-HealthOk ($baseUrl + '/health') 4) { $healthy = $true; break }
     }
     $loadSec = [math]::Round($swSrv.Elapsed.TotalSeconds, 1)
+    $healthMs = [int]($swSrv.Elapsed.TotalMilliseconds)
     if (-not $healthy) {
       $why = 'server did not become healthy'
       if ($serverProc.HasExited) { $why = 'server exited early, exit code ' + $serverProc.ExitCode } else { $why = 'server not healthy within 180 s' }
       Add-B ($why + '; last server log lines:')
       foreach ($f in @($se, $so)) { if (Test-Path $f) { foreach ($t in @(Get-Content $f -Tail 8 -ErrorAction SilentlyContinue)) { Add-B ('  LOG: ' + (Cut (Redact $t) 200)) } } }
-      Set-Verdict 'FAIL' $why ('at -c ' + $ctx + ' with ' + $freeMB + ' MB free it did not load: needs pagefile headroom or free memory; check log lines above')
+      Set-Verdict 'FAIL' $why ('at -c ' + $ctx + ' with ' + $freeMB + ' MiB free it did not load: needs pagefile headroom or free memory; check log lines above')
+      [void]$script:errors.Add($why)
       $baseUrl = $null
-    } else { Add-B ('HEALTH ok after ' + $loadSec + ' s on port ' + $port) }
+    } else { Add-B ('HEALTH ok after ' + $loadSec + ' s (' + $healthMs + ' ms) on port ' + $port) }
   }
   if ($baseUrl) {
-    $reqBody = '{"prompt":"Say hello in five words.","n_predict":32,"temperature":0,"cache_prompt":false}'
-    $t0 = Get-Date
+    if ($baseUrl -notmatch '^http://127\.0\.0\.1(?::|/)') { throw 'Refusing non-loopback brain URL: ' + $baseUrl }
+    $chatUrl = $baseUrl + '/v1/chat/completions'
+    $reqBody = '{"messages":[{"role":"user","content":"Reply with the single word READY."}],"max_tokens":16,"temperature":0}'
+    $t0 = [Diagnostics.Stopwatch]::StartNew()
     try {
-      $remain = 240
-      $rr = Invoke-RestMethod -Method Post -Uri ($baseUrl + '/completion') -Body $reqBody -ContentType 'application/json' -TimeoutSec $remain
-      $wall = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
-      $txt = Cut (Asc ([string]$rr.content)) 160
+      $chat = Invoke-LocalPostJson $chatUrl $reqBody 240
+      $wall = [math]::Round($t0.Elapsed.TotalSeconds, 1)
+      $obj = $null
+      try { $obj = $chat.body | ConvertFrom-Json } catch {}
+      $txt = ''
+      if ($obj) {
+        try { $txt = [string]$obj.choices[0].message.content } catch {}
+        if (-not $txt) { try { $txt = [string]$obj.content } catch {} }
+      }
+      $txt = Cut (Asc $txt) 160
+      $replyText = $txt
       $tps = ''; $pps = ''; $pn = ''
-      if ($rr.timings) { $tps = [string][math]::Round([double]$rr.timings.predicted_per_second, 2); $pps = [string][math]::Round([double]$rr.timings.prompt_per_second, 2); $pn = [string]$rr.timings.predicted_n }
-      if ($serverProc) { try { $serverProc.Refresh(); $peakMB = [int]([math]::Max($peakMB, $serverProc.PeakWorkingSet64 / 1MB)) } catch {} }
-      Add-B ('COMPLETION: wall=' + $wall + 's predicted_n=' + $pn + ' tok/s=' + $tps + ' prompt_tok/s=' + $pps)
+      if ($obj -and $obj.timings) {
+        try { $tokensPerSec = [double]$obj.timings.predicted_per_second; $tps = [string][math]::Round($tokensPerSec, 2) } catch {}
+        try { $pps = [string][math]::Round([double]$obj.timings.prompt_per_second, 2) } catch {}
+        try { $pn = [string]$obj.timings.predicted_n } catch {}
+      }
+      if (($tps -eq '') -and $obj -and $obj.usage -and ($wall -gt 0)) {
+        try { $tokensPerSec = [math]::Round(([double]$obj.usage.completion_tokens / $wall), 3); $tps = [string]$tokensPerSec } catch {}
+      }
+      if ($serverProc) { try { $serverProc.Refresh(); $peakMB = [int]([math]::Max($peakMB, $serverProc.PeakWorkingSet64 / 1MB)); $serverPid = $serverProc.Id } catch {} }
+      Add-B ('CHAT: url=' + $chatUrl + ' http=' + $chat.status + ' wall=' + $wall + 's predicted_n=' + $pn + ' tok/s=' + $tps + ' prompt_tok/s=' + $pps)
       Add-B ('REPLY: ' + $txt)
       $ctxTxt = $ctx; if ($mode -eq 'existing') { $ctxTxt = 'n/a(existing)' }
       if ($txt.Length -gt 0) {
         $slow = ''
         if ($tps -ne '' -and [double]$tps -lt 2) { $slow = ' Slow (<2 tok/s): use for batch/background work.' }
-        Set-Verdict 'PASS' ('brain answered; mode=' + $mode + ' ctx=' + $ctxTxt + ' load=' + $loadSec + 's tok/s=' + $tps + ' peakWS=' + $peakMB + 'MB') ('ok at -c ' + $ctxTxt + ' with ' + $freeMB + ' MB free before load.' + $slow)
-      } else { Set-Verdict 'FAIL' 'completion returned empty text' 'server up but empty reply; check server.err in D:\hermes-work\brain-up-002-run' }
-    } catch { Set-Verdict 'FAIL' ('completion request failed: ' + (Cut (Asc $_.Exception.Message) 160)) 'server loaded but did not answer in time; likely too slow or memory-starved (swapping)' }
+        Set-Verdict 'PASS' ('brain answered; mode=' + $mode + ' ctx=' + $ctxTxt + ' load=' + $loadSec + 's tok/s=' + $tps + ' peakWS=' + $peakMB + 'MB') ('ok at -c ' + $ctxTxt + ' with ' + $freeMB + ' MiB free before load.' + $slow)
+      } else { Set-Verdict 'FAIL' 'chat completion returned empty text' 'server up but empty reply; check server.err in D:\hermes-work\brain-up-002-run'; [void]$script:errors.Add('chat completion returned empty text') }
+    } catch { $em = Cut (Asc $_.Exception.Message) 160; Set-Verdict 'FAIL' ('chat completion request failed: ' + $em) 'server loaded but did not answer in time; likely too slow or memory-starved (swapping)'; [void]$script:errors.Add($em) }
     if ($mode -eq 'existing') {
       $ep = Get-Process llama-server -ErrorAction SilentlyContinue | Select-Object -First 1
-      if ($ep) { Add-B ('EXISTING server pid=' + $ep.Id + ' workingSetMB=' + [int]($ep.WorkingSet64 / 1MB) + ' (left running, untouched)') }
+      if ($ep) { $serverPid = $ep.Id; Add-B ('EXISTING server pid=' + $ep.Id + ' workingSetMB=' + [int]($ep.WorkingSet64 / 1MB) + ' (left running, untouched)') }
+      if ($null -eq $healthMs) { $healthMs = 0 }
     }
+    try {
+      $os2 = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+      if ($os2) { $ramAfterBytes = [int64]$os2.FreePhysicalMemory * 1024; $ramAfterMib = [int][math]::Round(($os2.FreePhysicalMemory / 1024), 0) }
+    } catch {}
   }
 }
 catch {
   Add-B ('SCRIPT ERROR: ' + (Cut (Asc $_.Exception.Message) 240) + ' at line ' + $_.InvocationInfo.ScriptLineNumber)
   Set-Verdict 'FAIL' ('script error: ' + (Cut (Asc $_.Exception.Message) 120)) 'see SCRIPT ERROR line'
+  [void]$script:errors.Add((Cut (Asc $_.Exception.Message) 200))
 }
 finally {
-  # ---------- 6. stop ONLY what we started ----------
+  # ---------- 6. stop ONLY what we started (one-shot; unlike Desk Scout's starter, do not leave it running) ----------
   if ($serverProc) {
     try {
       if (-not $serverProc.HasExited) { $serverProc.Kill(); [void]$serverProc.WaitForExit(15000) }
@@ -392,13 +519,59 @@ finally {
   }
 }
 
+if (-not $ramAfterMib) {
+  try {
+    $os2 = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+    if ($os2) { $ramAfterBytes = [int64]$os2.FreePhysicalMemory * 1024; $ramAfterMib = [int][math]::Round(($os2.FreePhysicalMemory / 1024), 0) }
+  } catch {}
+}
+if (-not $fingerprintOk -and $modelOk) { $fingerprintOk = $true }
+if ($script:verdict -eq 'FAIL' -and $script:errors.Count -eq 0 -and $script:reason) { [void]$script:errors.Add($script:reason) }
+
+$receipt = [ordered]@{
+  job_id = 'brain-up-002'
+  verdict = $script:verdict
+  ctx = $ctx
+  ctx_reason = $ctxReason
+  reason = $script:reason
+  free_ram_mib_before = $ramBeforeMib
+  free_ram_mib_after = $ramAfterMib
+  free_ram_bytes_before = $ramBeforeBytes
+  free_ram_bytes_after = $ramAfterBytes
+  pagefile = @($pagefileList)
+  fingerprint_ok = [bool]$fingerprintOk
+  health_ms = $healthMs
+  reply_text = $replyText
+  tokens_per_sec = $tokensPerSec
+  llama_server_pid = $serverPid
+  errors = @($script:errors)
+  model_path = $(if ($modelOk) { $modelOk } else { $null })
+  mode = $mode
+  started_by_this_script = [bool]($null -ne $serverProc)
+}
+$receiptPretty = ConvertTo-Json -InputObject $receipt -Depth 8
+$receiptCompact = ConvertTo-Json -InputObject $receipt -Depth 8 -Compress
+function Write-ReceiptFile([string]$path, [string]$json) {
+  $tmp = $path + '.tmp'
+  [IO.File]::WriteAllText($tmp, $json, $utf8)
+  if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
+  [IO.File]::Move($tmp, $path)
+}
+if ($haveD) {
+  try { New-Item -ItemType Directory -Force -Path $WORK | Out-Null; Write-ReceiptFile $RECEIPT_D $receiptPretty; Add-B ('RECEIPT wrote ' + $RECEIPT_D) } catch { Add-B ('RECEIPT D: write failed: ' + (Cut (Asc $_.Exception.Message) 120)) }
+}
+if (Test-Dir 'C:\SmartzHub\logs') {
+  try { Write-ReceiptFile $RECEIPT_C $receiptPretty; Add-B ('RECEIPT wrote ' + $RECEIPT_C + ' (folder already existed; not created)') } catch { Add-B ('RECEIPT C: write failed: ' + (Cut (Asc $_.Exception.Message) 120)) }
+} else { Add-B 'RECEIPT: C:\SmartzHub\logs absent; not created, no C: write' }
+
 if (-not $script:reco) { $script:reco = 'none' }
 $head = @()
 $head += 'BRAIN-UP-002 SUMMARY'
 $head += ('BRAIN-UP: ' + $script:verdict + ' - ' + $script:reason)
 $head += ('RECOMMENDATION: ' + $script:reco)
 foreach ($x in $S) { $head += ('  ' + $x) }
-$head += ('elapsed=' + [int]$swAll.Elapsed.TotalSeconds + 's ; log copy: ' + $LOGFILE + ' ; no config/task/pagefile/PATH/Syncthing changes made')
+$head += ('elapsed=' + [int]$swAll.Elapsed.TotalSeconds + 's ; log copy: ' + $LOGFILE + ' ; receipt: ' + $RECEIPT_D + ' ; no config/task/pagefile/PATH/Syncthing changes made')
+$head += ('RECEIPT: ' + $receiptCompact)
 $head += '----- detail -----'
 $all = @($head) + @($B) + @('BRAIN-UP-002 END')
 $text = ($all -join "`r`n")

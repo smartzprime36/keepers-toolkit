@@ -1,0 +1,1 @@
+{"cycle_count":1,"cycle_index":1,"job_id":"mesh-witness-002","mission_id":"mesh-witness-002","output_root":"D:\\offline-team\\missions\\mesh-witness-002","policy":{"max_failures":0},"schema":"mission/2","tasks":[{"args":[],"output":"c1\\mesh.out.txt","script":"task-mesh.ps1","task_id":"mesh","timeout_s":300}]}

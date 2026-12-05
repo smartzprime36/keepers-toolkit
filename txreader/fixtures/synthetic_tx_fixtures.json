@@ -69,6 +69,41 @@
         "speech": "KEEPERS TOOLKIT SYNTHETIC FIXTURE - NOT A REAL TRANSACTION",
         "locktime": 0
       }
+    },
+    {
+      "id": "synthetic-doge-op-return",
+      "chain": "DOGE",
+      "synthetic": true,
+      "note": "Constructed in the toolkit repo: 1 input, P2PKH + OP_RETURN outputs. The OP_RETURN output carries invented ASCII data at zero value and parses to script_type 'other' with no address. All values invented.",
+      "raw_hex": "0100000001202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f0200000048473131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131ffffffff0280b2e60e000000001976a914404142434445464748494a4b4c4d4e4f5051525388ac0000000000000000256a234b45455045525320544f4f4c4b49542053594e544845544943204f505f52455455524e00000000",
+      "expect": {
+        "txid": "d8e3f6b65cc104afd589b836cccf64ad70debc3d403a79aa5f743c004204933f",
+        "version": 1,
+        "ntime": null,
+        "vin": 1,
+        "vout": 2,
+        "inputs": [
+          {
+            "txid": "3f3e3d3c3b3a393837363534333231302f2e2d2c2b2a29282726252423222120",
+            "vout": 2
+          }
+        ],
+        "outputs": [
+          {
+            "address": "DAzqxoJn5LH1fSwAc2a6bokhdsFsTM5gQ1",
+            "amount_sats": 250000000,
+            "script_type": "p2pkh"
+          },
+          {
+            "address": null,
+            "amount_sats": 0,
+            "script_type": "other"
+          }
+        ],
+        "total_out_sats": 250000000,
+        "speech": "",
+        "locktime": 0
+      }
     }
   ]
 }
